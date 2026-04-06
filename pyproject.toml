@@ -1,0 +1,12 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.backends._legacy:_Backend"
+
+[project]
+name = "kinamix-embeddings-comfyui"
+version = "0.1.0"
+description = "ComfyUI nodes for Kinamix concept embeddings"
+requires-python = ">=3.10"
+dependencies = [
+    "torch",
+]
