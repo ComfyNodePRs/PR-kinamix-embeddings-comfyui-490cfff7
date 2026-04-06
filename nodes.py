@@ -243,71 +243,173 @@ class KinamixConceptBias:
 
 
 class KinamixMultiEmbeddingQwen:
-    """Load and apply multiple embeddings with noise corruption.
+    """Load and apply multiple embeddings using DFG-style guidance.
 
-    Applies up to 4 embeddings sequentially with individual strengths.
-    Uses noise corruption for smooth strength control.
-    Unused slots (empty string) are skipped.
+    Applies up to 4 embeddings with individual strength weights. Each
+    embedding's concept tokens are linearly scaled by its strength
+    (standard interpolation toward zero baseline) and concatenated into
+    a single combined concept block. Noise corruption is then applied
+    ONCE to the combined block — this gives the noise floor a chance to
+    suppress weakly-weighted contributions cleanly, instead of letting
+    every embedding leak through as it did when noise corruption was
+    applied per-embedding sequentially.
+
+    Outputs (positive, negative) are wired into KSampler. Negative is
+    the same text conditioning with zero padding for the concept slots,
+    so KSampler's cfg directly amplifies the concept direction.
+
+    Unused slots (empty string / "none") are skipped.
     """
 
     CATEGORY = "Kinamix/Embeddings"
     FUNCTION = "execute"
-    RETURN_TYPES = ("CONDITIONING",)
-    RETURN_NAMES = ("conditioning",)
+    RETURN_TYPES = ("CONDITIONING", "CONDITIONING")
+    RETURN_NAMES = ("positive", "negative")
 
     @classmethod
     def INPUT_TYPES(s):
         file_list = folder_paths.get_filename_list("embeddings")
         options = file_list if file_list else ["none"]
+        strength_spec = ("FLOAT", {
+            "default": 1.0, "min": 0.0, "max": 5.0,
+            "step": 0.05, "round": 0.01,
+        })
         return {
             "required": {
                 "conditioning": ("CONDITIONING",),
                 "embedding_1": (options,),
-                "strength_1": ("FLOAT", {
-                    "default": 0.75, "min": 0.0, "max": 1.0,
-                    "step": 0.05, "round": 0.01,
-                }),
-                "seed": ("INT", {"default": 42, "min": 0, "max": 0xFFFFFFFF}),
+                "strength_1": strength_spec,
             },
             "optional": {
                 "embedding_2": (options,),
-                "strength_2": ("FLOAT", {
-                    "default": 0.75, "min": 0.0, "max": 1.0,
-                    "step": 0.05, "round": 0.01,
-                }),
+                "strength_2": strength_spec,
                 "embedding_3": (options,),
-                "strength_3": ("FLOAT", {
-                    "default": 0.75, "min": 0.0, "max": 1.0,
-                    "step": 0.05, "round": 0.01,
-                }),
+                "strength_3": strength_spec,
                 "embedding_4": (options,),
-                "strength_4": ("FLOAT", {
-                    "default": 0.75, "min": 0.0, "max": 1.0,
-                    "step": 0.05, "round": 0.01,
-                }),
+                "strength_4": strength_spec,
+                "seed": ("INT", {"default": 42, "min": 0, "max": 0xFFFFFFFF}),
                 "curve": ("FLOAT", {
                     "default": 1.25, "min": 1.0, "max": 5.0,
                     "step": 0.25, "round": 0.01,
                 }),
+                "negative_conditioning": ("CONDITIONING",),
             }
         }
 
-    def execute(self, conditioning, embedding_1, strength_1, seed,
-                embedding_2=None, strength_2=0.75,
-                embedding_3=None, strength_3=0.75,
-                embedding_4=None, strength_4=0.75,
-                curve=1.25):
-        from .scaling import apply_noise_corrupt
-        result = conditioning
-        for emb_file, strength in [
+    def execute(self, conditioning, embedding_1, strength_1,
+                embedding_2=None, strength_2=1.0,
+                embedding_3=None, strength_3=1.0,
+                embedding_4=None, strength_4=1.0,
+                seed=42, curve=1.25,
+                negative_conditioning=None):
+        import torch
+
+        slots = [
             (embedding_1, strength_1),
             (embedding_2, strength_2),
             (embedding_3, strength_3),
             (embedding_4, strength_4),
-        ]:
+        ]
+
+        loaded = []
+        for emb_file, strength in slots:
             if emb_file is None or emb_file == "none" or emb_file == "":
                 continue
             full_path = folder_paths.get_full_path("embeddings", emb_file)
-            embedding = load_embedding(full_path)
-            result = apply_noise_corrupt(result, embedding, strength, seed, curve)
-        return (result,)
+            loaded.append((load_embedding(full_path), strength))
+
+        if not loaded:
+            return (copy.deepcopy(conditioning), copy.deepcopy(conditioning))
+
+        if conditioning:
+            cond_dim = conditioning[0][0].shape[-1]
+            for emb, _ in loaded:
+                emb_dim = emb["tokens"].shape[-1]
+                if emb_dim != cond_dim:
+                    encoder = emb.get("encoder", "unknown")
+                    raise ValueError(
+                        f"Embedding dim {emb_dim} ({encoder}) doesn't match "
+                        f"conditioning dim {cond_dim}"
+                    )
+
+        # True blending: weighted sum into a single set of concept tokens.
+        # Concatenating scaled tokens doesn't blend — softmax attention is
+        # direction-dominated, so per-chunk magnitude scaling barely changes
+        # which tokens get attended to. Interpolating in token space gives
+        # the relative weights actual semantic meaning.
+        token_counts = [emb["tokens"].shape[0] for emb, _ in loaded]
+        if len(set(token_counts)) != 1:
+            raise ValueError(
+                f"Multi-embedding blending requires all embeddings to have the "
+                f"same concept token count, got {token_counts}"
+            )
+        total_concept = token_counts[0]
+        # Raw weighted sum: each strength is the slot's literal contribution.
+        adjusted = [(emb, float(s)) for emb, s in loaded]
+        max_strength = max(s for _, s in adjusted)
+        effective_mix = min(max_strength, 1.0) ** float(curve)
+        mix_below_floor = effective_mix < 0.15
+
+        positive = copy.deepcopy(conditioning)
+        for i, (cond_tensor, metadata) in enumerate(positive):
+            # Raw weighted sum across embeddings → single set of blended tokens.
+            # No normalization: strength=1.0 always means full contribution.
+            blended = None
+            for emb, strength in adjusted:
+                tokens = emb["tokens"].unsqueeze(0).expand(cond_tensor.shape[0], -1, -1)
+                tokens = tokens.to(dtype=cond_tensor.dtype, device=cond_tensor.device)
+                contrib = tokens * float(strength)
+                blended = contrib if blended is None else (blended + contrib)
+            concept_tokens = blended
+
+            if mix_below_floor:
+                # Whole mix is below noise floor: drop concept entirely.
+                concept_tokens = torch.zeros_like(concept_tokens)
+            else:
+                # Single noise-corruption pass on the COMBINED concept block.
+                # Direction corruption + magnitude suppression keyed to the
+                # mix's strongest contributor, so weak contributors get
+                # dominated by noise rather than leaking through.
+                gen = torch.Generator(device=concept_tokens.device)
+                gen.manual_seed(int(seed))
+                noise = torch.randn(
+                    concept_tokens.shape, generator=gen,
+                    dtype=concept_tokens.dtype, device=concept_tokens.device,
+                )
+                token_norms = concept_tokens.norm(dim=-1, keepdim=True).clamp(min=1e-8)
+                noise_norms = noise.norm(dim=-1, keepdim=True).clamp(min=1e-8)
+                noise = noise * (token_norms / noise_norms)
+                concept_tokens = (
+                    effective_mix * concept_tokens + (1.0 - effective_mix) * noise
+                ) * effective_mix
+
+            pos_cond = torch.cat([cond_tensor, concept_tokens], dim=1)
+
+            for mask_key in ("cross_attn_mask", "encoder_hidden_states_mask"):
+                if mask_key in metadata:
+                    mask = metadata[mask_key]
+                    ones = torch.ones(mask.shape[0], total_concept,
+                                      dtype=mask.dtype, device=mask.device)
+                    metadata[mask_key] = torch.cat([mask, ones], dim=1)
+
+            positive[i] = (pos_cond, metadata)
+
+        neg_source = negative_conditioning if negative_conditioning is not None else conditioning
+        negative = copy.deepcopy(neg_source)
+        for i, (cond_tensor, metadata) in enumerate(negative):
+            padding = torch.zeros(
+                cond_tensor.shape[0], total_concept, cond_tensor.shape[-1],
+                dtype=cond_tensor.dtype, device=cond_tensor.device,
+            )
+            neg_cond = torch.cat([cond_tensor, padding], dim=1)
+
+            for mask_key in ("cross_attn_mask", "encoder_hidden_states_mask"):
+                if mask_key in metadata:
+                    mask = metadata[mask_key]
+                    ones = torch.ones(mask.shape[0], total_concept,
+                                      dtype=mask.dtype, device=mask.device)
+                    metadata[mask_key] = torch.cat([mask, ones], dim=1)
+
+            negative[i] = (neg_cond, metadata)
+
+        return (positive, negative)

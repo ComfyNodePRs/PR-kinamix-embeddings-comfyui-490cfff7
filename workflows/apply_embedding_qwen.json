@@ -1,0 +1,214 @@
+{
+  "last_node_id": 11,
+  "last_link_id": 11,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "UNETLoader",
+      "pos": [0, 0],
+      "size": [330, 108],
+      "title": "1. Load Model — Qwen-Image diffusion model",
+      "properties": {"Node name for S&R": "UNETLoader"},
+      "widgets_values": ["qwen_image_fp8_e4m3fn.safetensors", "default"],
+      "inputs": [],
+      "outputs": [
+        {"name": "MODEL", "type": "MODEL", "links": [1], "slot_index": 0}
+      ]
+    },
+    {
+      "id": 2,
+      "type": "CLIPLoader",
+      "pos": [0, 160],
+      "size": [330, 143],
+      "title": "2. Load CLIP — Qwen 2.5 VL text encoder",
+      "properties": {"Node name for S&R": "CLIPLoader"},
+      "widgets_values": ["qwen_2.5_vl_7b_fp8_scaled.safetensors", "qwen_image", "default"],
+      "inputs": [],
+      "outputs": [
+        {"name": "CLIP", "type": "CLIP", "links": [2, 10], "slot_index": 0}
+      ]
+    },
+    {
+      "id": 3,
+      "type": "VAELoader",
+      "pos": [0, 360],
+      "size": [330, 110],
+      "title": "3. Load VAE — Qwen-Image decoder",
+      "properties": {"Node name for S&R": "VAELoader"},
+      "widgets_values": ["qwen_image_vae.safetensors"],
+      "inputs": [],
+      "outputs": [
+        {"name": "VAE", "type": "VAE", "links": [3], "slot_index": 0}
+      ]
+    },
+    {
+      "id": 11,
+      "type": "CLIPTextEncode",
+      "pos": [420, -260],
+      "size": [400, 200],
+      "title": "4a. Text Only (NEGATIVE) — same prompt, no embedding",
+      "color": "#322",
+      "bgcolor": "#533",
+      "properties": {"Node name for S&R": "CLIPTextEncode"},
+      "widgets_values": ["A portrait of a woman in a garden with flowers"],
+      "inputs": [
+        {"name": "clip", "type": "CLIP", "link": 10}
+      ],
+      "outputs": [
+        {"name": "CONDITIONING", "type": "CONDITIONING", "links": [11], "slot_index": 0}
+      ]
+    },
+    {
+      "id": 4,
+      "type": "CLIPTextEncode",
+      "pos": [420, 0],
+      "size": [400, 200],
+      "title": "4b. Your Prompt (POSITIVE) — describe what you want to generate",
+      "color": "#232",
+      "bgcolor": "#353",
+      "properties": {"Node name for S&R": "CLIPTextEncode"},
+      "widgets_values": ["A portrait of a woman in a garden with flowers"],
+      "inputs": [
+        {"name": "clip", "type": "CLIP", "link": 2}
+      ],
+      "outputs": [
+        {"name": "CONDITIONING", "type": "CONDITIONING", "links": [4], "slot_index": 0}
+      ]
+    },
+    {
+      "id": 5,
+      "type": "KinamixLoadEmbedding",
+      "pos": [420, 260],
+      "size": [315, 58],
+      "title": "5. Load Embedding — pick your .safetensors concept file",
+      "color": "#223",
+      "bgcolor": "#335",
+      "properties": {"Node name for S&R": "KinamixLoadEmbedding"},
+      "widgets_values": ["vanilla_3000.safetensors"],
+      "inputs": [],
+      "outputs": [
+        {"name": "embedding", "type": "KINAMIX_EMBEDDING", "links": [5], "slot_index": 0}
+      ]
+    },
+    {
+      "id": 6,
+      "type": "KinamixApplyEmbeddingQwen",
+      "pos": [420, 380],
+      "size": [315, 150],
+      "title": "6. Apply Embedding — strength controls concept intensity",
+      "color": "#223",
+      "bgcolor": "#335",
+      "properties": {"Node name for S&R": "KinamixApplyEmbeddingQwen"},
+      "widgets_values": [0.75, 42, 1.25],
+      "inputs": [
+        {"name": "conditioning", "type": "CONDITIONING", "link": 4},
+        {"name": "embedding", "type": "KINAMIX_EMBEDDING", "link": 5}
+      ],
+      "outputs": [
+        {"name": "conditioning", "type": "CONDITIONING", "links": [6], "slot_index": 0}
+      ]
+    },
+    {
+      "id": 7,
+      "type": "EmptyLatentImage",
+      "pos": [870, 320],
+      "size": [315, 106],
+      "title": "7. Image Size — 1024x1024 recommended for Qwen-Image",
+      "properties": {"Node name for S&R": "EmptyLatentImage"},
+      "widgets_values": [1024, 1024, 1],
+      "inputs": [],
+      "outputs": [
+        {"name": "LATENT", "type": "LATENT", "links": [7], "slot_index": 0}
+      ]
+    },
+    {
+      "id": 8,
+      "type": "KSampler",
+      "pos": [870, 0],
+      "size": [315, 262],
+      "title": "8. Sample — cfg controls concept intensity (try 3-5)",
+      "properties": {"Node name for S&R": "KSampler"},
+      "widgets_values": [42, "fixed", 30, 3.5, "euler", "simple", 1.0],
+      "inputs": [
+        {"name": "model", "type": "MODEL", "link": 1},
+        {"name": "positive", "type": "CONDITIONING", "link": 6},
+        {"name": "negative", "type": "CONDITIONING", "link": 11},
+        {"name": "latent_image", "type": "LATENT", "link": 7}
+      ],
+      "outputs": [
+        {"name": "LATENT", "type": "LATENT", "links": [8], "slot_index": 0}
+      ]
+    },
+    {
+      "id": 9,
+      "type": "VAEDecode",
+      "pos": [1270, 0],
+      "size": [210, 46],
+      "title": "9. Decode",
+      "properties": {"Node name for S&R": "VAEDecode"},
+      "inputs": [
+        {"name": "samples", "type": "LATENT", "link": 8},
+        {"name": "vae", "type": "VAE", "link": 3}
+      ],
+      "outputs": [
+        {"name": "IMAGE", "type": "IMAGE", "links": [9], "slot_index": 0}
+      ]
+    },
+    {
+      "id": 10,
+      "type": "SaveImage",
+      "pos": [1270, 100],
+      "size": [315, 270],
+      "title": "10. Save",
+      "properties": {"Node name for S&R": "SaveImage"},
+      "widgets_values": ["kinamix_qwen"],
+      "inputs": [
+        {"name": "images", "type": "IMAGE", "link": 9}
+      ],
+      "is_output": true
+    }
+  ],
+  "links": [
+    [1, 1, 0, 8, 0, "MODEL"],
+    [2, 2, 0, 4, 0, "CLIP"],
+    [3, 3, 0, 9, 1, "VAE"],
+    [4, 4, 0, 6, 0, "CONDITIONING"],
+    [5, 5, 0, 6, 1, "KINAMIX_EMBEDDING"],
+    [6, 6, 0, 8, 1, "CONDITIONING"],
+    [7, 7, 0, 8, 3, "LATENT"],
+    [8, 8, 0, 9, 0, "LATENT"],
+    [9, 9, 0, 10, 0, "IMAGE"],
+    [10, 2, 0, 11, 0, "CLIP"],
+    [11, 11, 0, 8, 2, "CONDITIONING"]
+  ],
+  "groups": [
+    {
+      "title": "MODEL LOADING — Load Qwen-Image components (model, text encoder, VAE)",
+      "bounding": [-20, -50, 370, 500],
+      "color": "#3f789e",
+      "font_size": 18
+    },
+    {
+      "title": "CONCEPT INJECTION — Write your prompt, load an embedding, apply it",
+      "bounding": [390, -310, 430, 850],
+      "color": "#7e3f9e",
+      "font_size": 18
+    },
+    {
+      "title": "GENERATE — Sample and save the result",
+      "bounding": [840, -50, 780, 500],
+      "color": "#3f9e5a",
+      "font_size": 18
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {"scale": 0.9, "offset": [30, 340]},
+    "info": {
+      "name": "Apply Embedding — Qwen-Image",
+      "author": "Kinamix",
+      "description": "Apply a Kinamix concept embedding to Qwen-Image with two control knobs.\n\nHOW IT WORKS:\n- Positive = your prompt + concept embedding (noise-corrupted for smooth strength)\n- Negative = your prompt only (text baseline, no embedding)\n- CFG on KSampler = concept scale (how hard to push toward the concept)\n- Strength on Apply = concept clarity (noise corruption degrades angular signal)\n\nIMPORTANT: Both CLIP Encode nodes must have the SAME prompt.\n\nHOW TO USE:\n1. Write your prompt in BOTH CLIP Encode nodes (same text!)\n2. Select your embedding file\n3. Adjust strength (0.0-1.0) and cfg (try 3-5)\n4. Queue prompt!\n\nTWO KNOBS:\n- strength: controls how much concept direction survives noise corruption\n  0.25 = subtle, 0.50 = moderate, 0.75 = strong, 1.0 = full\n- cfg: controls how hard the sampler pushes toward concept vs baseline\n  3.0 = gentle, 3.5 = sweet spot, 5.0 = aggressive"
+    }
+  },
+  "version": 0.4
+}
