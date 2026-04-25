@@ -9,8 +9,7 @@ attends over it directly.
 
 A concept embedding is a small block of learned tokens (e.g. 8 × 3584)
 that, when appended to the text conditioning, steers the model toward a
-visual concept without retraining the model itself. These nodes give you
-several ways to apply that block — single, multi, biased, or via DFG.
+visual concept without retraining the model itself.
 
 ## Installation
 
@@ -43,82 +42,46 @@ driving selection from upstream nodes.
 
 **Outputs:** `embedding`
 
-### Apply Embedding Qwen (`KinamixApplyEmbeddingQwen`)
-The default single-embedding application path. Appends the concept
-tokens to the conditioning stream and uses **noise corruption** for
-smooth strength control: as `strength` decreases, the concept tokens are
-progressively replaced with magnitude-matched random noise, so the model
-sees a clean fade rather than a sharp cliff. Recommended starting point.
+### Apply Kinamix Embedding (`KinamixApplyEmbedding`)
+The single Apply node. Takes both your positive and negative
+conditioning, appends the concept tokens to the positive rail, and
+mirrors with a zero block of equal shape on the negative rail. Wire
+**both** outputs into KSampler.
 
-**Inputs:** `conditioning`, `embedding`, `strength` (0–1, default 0.75),
-`seed`, `curve` (optional, default 1.25 — controls how aggressively
-strength rolls off; higher = sharper falloff).
+Negative prompts behave like normal ComfyUI — write whatever you want to
+avoid (`"blurry, low quality"`, `"plastic, artificial"`, an empty
+string), and the concept still comes through. No prompt duplication.
 
-**Outputs:** `conditioning`
+Strength uses noise corruption internally — as `strength` decreases, the
+concept tokens are progressively replaced with magnitude-matched random
+noise, so softmax sees a clean directional fade rather than a phase jump.
 
-**Strength guide:** `0` = no concept · `0.5` = sweet spot ·
-`0.75` = strong · `1.0` = full.
-
-### Differential Feature Guidance — DFG (`KinamixDFG`)
-Decomposes concept influence from text guidance. Computes the concept
-direction in conditioning space and applies it at an independent scale:
-
-```
-output = text_only + strength * (text + concept − text_only)
-```
-
-This gives you **two independent knobs**: `strength` controls *only*
-concept influence, while KSampler's `cfg` continues to control text
-guidance as normal. Useful when CFG sweeps are blowing out the concept
-or vice versa.
-
-**Inputs:** `conditioning`, `embedding`, `strength` (0.0–5.0,
-default 0.03), optional `negative_conditioning`.
+**Inputs:** `positive`, `negative`, `embedding`, `strength` (0.0–1.0,
+default 0.75).
 
 **Outputs:** `positive`, `negative` — wire both into KSampler.
 
-**Strength guide:** `0` = no concept · `0.01` = subtle · `0.05` =
-moderate · `1.0` = full · `>1.0` = extrapolated/amplified.
+**Strength guide:** values below ≈ 0.22 disable the concept (noise
+floor) · `0.5` moderate · `0.75` strong · `1.0` full.
 
-### Concept Bias (`KinamixConceptBias`)
-Proximity-based directional bias. For each text token in the prompt,
-finds its nearest concept token (cosine similarity) and rotates the
-text token *direction* toward that concept. Magnitudes are preserved —
-no token is amplified, only re-aimed. Distant tokens are left alone.
+### Apply Kinamix Multi-Embedding (`KinamixApplyMultiEmbedding`)
+Same contract as Apply Embedding, but accepts up to **4 concept
+embeddings** with individual strengths. Internally: per-slot tokens are
+weighted-summed into a single combined block, noise-corrupted once
+(keyed to the strongest slot), and appended to the positive rail. The
+negative rail gets a matching zero block.
 
-Helpful as a **pre-processor before Apply Embedding** to improve concept
-adherence on long prompts where the concept tokens otherwise get
-drowned out by hundreds of text tokens.
+All embeddings must share the same concept token count (a hard
+requirement of DSCI training).
 
-Accepts up to 4 embeddings; concept tokens are pooled across all of
-them and each text token picks its single nearest neighbor (no
-compounding from multiple embeddings).
+**Inputs:** `positive`, `negative`, `embedding_1` + `strength_1`
+(required), `embedding_2..4` + `strength_2..4` (optional).
 
-**Inputs:** `conditioning`, `embedding`, `bias_strength` (0–1,
-default 0.3), optional `embedding_2..4`.
+**Outputs:** `positive`, `negative` — wire both into KSampler.
 
-**Outputs:** `conditioning`
-
-### Multi Embedding Qwen (`KinamixMultiEmbeddingQwen`)
-Loads and blends up to **4 embeddings** in a single node. Implements
-true token-space blending: each embedding's concept tokens are
-multiplied by its `strength`, summed into a single concept block, and
-then noise corruption is applied **once** to the combined block. This
-matters because softmax attention is direction-dominated — naively
-concatenating per-embedding scaled chunks barely blends; weighted
-summation gives the relative strengths actual semantic weight, and a
-single noise pass lets the noise floor cleanly suppress weak
-contributors instead of letting every embedding leak through.
-
-All embeddings must share the same concept token count.
-
-**Inputs:** `conditioning`, `embedding_1` + `strength_1` (required),
-`embedding_2..4` + `strength_2..4` (optional), `seed`, `curve`,
-optional `negative_conditioning`.
-
-**Outputs:** `positive`, `negative` — wire both into KSampler. The
-negative path zero-pads the concept slots so KSampler's `cfg` directly
-amplifies the concept direction.
+**Strength tips for multi:** concepts compete in the combined block.
+Start lower than single-embedding usage. Primary 0.6–0.8, secondary
+0.3–0.6, tertiary 0.2–0.4.
 
 ## Workflows
 
@@ -126,26 +89,31 @@ Examples are in `workflows/`:
 
 | File | What it shows |
 | --- | --- |
-| `apply_embedding_qwen.json` | Minimal single-embedding path: Load → Apply Embedding Qwen → KSampler. The recommended starting point. |
-| `concept_tinting.json` | Concept Bias as a pre-processor in front of Apply Embedding, for long prompts that need stronger concept adherence. |
-| `multi_embedding.json` | Multi Embedding Qwen blending several concepts at once with independent strengths. |
+| `apply_embedding_qwen.json` | Minimal single-embedding path: Load → Apply Embedding → KSampler. The recommended starting point. |
+| `multi_embedding.json` | Apply Multi-Embedding blending several concepts at once with independent strengths. |
 
-Drag any of these JSON files onto the ComfyUI canvas to load.
+Drag either onto the ComfyUI canvas to load.
 
-## Choosing a node
+## How it works (short version)
 
-- **One concept, normal usage** → *Apply Embedding Qwen*.
-- **Long/complex prompt fighting the concept** → *Concept Bias* →
-  *Apply Embedding Qwen*.
-- **CFG and concept strength are coupled in unhelpful ways** → *DFG*.
-- **Multiple concepts at once** → *Multi Embedding Qwen*.
+KSampler runs standard 2-way classifier-free guidance:
+
+```
+v = v_neg + cfg · (v_pos − v_neg)
+```
+
+The Apply node makes positive and negative shape-symmetric: positive
+ends with a noise-corrupted concept block, negative ends with zeros.
+Text guidance comes from `(v_text_pos − v_text_neg)` as in normal CFG.
+Concept velocity comes entirely from the appended block on the positive
+rail, so the user's negative prompt is free to be a real negative.
 
 ## Compatibility
 
 - Built for **Qwen-Image** and other MMDiT-style models that consume the
   full text encoder token stream.
 - The embedding's hidden dim must match the model's text encoder dim
-  (the nodes will raise a clear error otherwise).
+  (the nodes raise a clear error otherwise).
 
 ## Related
 

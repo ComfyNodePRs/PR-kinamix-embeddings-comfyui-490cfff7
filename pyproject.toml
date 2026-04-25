@@ -10,3 +10,12 @@ requires-python = ">=3.10"
 dependencies = [
     "torch",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+# Importlib mode + tests as confcutdir prevents pytest from treating the
+# dashed project directory as a Python package (Python rejects dashed
+# module names; ComfyUI loads us via spec_from_file_location, which we
+# mirror in tests/conftest.py).
+addopts = "--import-mode=importlib --confcutdir=tests"

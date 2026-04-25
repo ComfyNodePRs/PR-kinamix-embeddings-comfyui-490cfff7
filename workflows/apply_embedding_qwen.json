@@ -1,6 +1,6 @@
 {
   "last_node_id": 11,
-  "last_link_id": 11,
+  "last_link_id": 12,
   "nodes": [
     {
       "id": 1,
@@ -42,28 +42,11 @@
       ]
     },
     {
-      "id": 11,
-      "type": "CLIPTextEncode",
-      "pos": [420, -260],
-      "size": [400, 200],
-      "title": "4a. Text Only (NEGATIVE) — same prompt, no embedding",
-      "color": "#322",
-      "bgcolor": "#533",
-      "properties": {"Node name for S&R": "CLIPTextEncode"},
-      "widgets_values": ["A portrait of a woman in a garden with flowers"],
-      "inputs": [
-        {"name": "clip", "type": "CLIP", "link": 10}
-      ],
-      "outputs": [
-        {"name": "CONDITIONING", "type": "CONDITIONING", "links": [11], "slot_index": 0}
-      ]
-    },
-    {
       "id": 4,
       "type": "CLIPTextEncode",
       "pos": [420, 0],
       "size": [400, 200],
-      "title": "4b. Your Prompt (POSITIVE) — describe what you want to generate",
+      "title": "4a. POSITIVE — what you want to generate",
       "color": "#232",
       "bgcolor": "#353",
       "properties": {"Node name for S&R": "CLIPTextEncode"},
@@ -76,9 +59,26 @@
       ]
     },
     {
+      "id": 11,
+      "type": "CLIPTextEncode",
+      "pos": [420, 220],
+      "size": [400, 200],
+      "title": "4b. NEGATIVE — write whatever you want to avoid",
+      "color": "#322",
+      "bgcolor": "#533",
+      "properties": {"Node name for S&R": "CLIPTextEncode"},
+      "widgets_values": ["blurry, low quality, text, watermark, deformed"],
+      "inputs": [
+        {"name": "clip", "type": "CLIP", "link": 10}
+      ],
+      "outputs": [
+        {"name": "CONDITIONING", "type": "CONDITIONING", "links": [11], "slot_index": 0}
+      ]
+    },
+    {
       "id": 5,
       "type": "KinamixLoadEmbedding",
-      "pos": [420, 260],
+      "pos": [420, 460],
       "size": [315, 58],
       "title": "5. Load Embedding — pick your .safetensors concept file",
       "color": "#223",
@@ -92,20 +92,22 @@
     },
     {
       "id": 6,
-      "type": "KinamixApplyEmbeddingQwen",
-      "pos": [420, 380],
-      "size": [315, 150],
+      "type": "KinamixApplyEmbedding",
+      "pos": [420, 560],
+      "size": [400, 180],
       "title": "6. Apply Embedding — strength controls concept intensity",
       "color": "#223",
       "bgcolor": "#335",
-      "properties": {"Node name for S&R": "KinamixApplyEmbeddingQwen"},
-      "widgets_values": [0.75, 42, 1.25],
+      "properties": {"Node name for S&R": "KinamixApplyEmbedding"},
+      "widgets_values": [0.75],
       "inputs": [
-        {"name": "conditioning", "type": "CONDITIONING", "link": 4},
+        {"name": "positive", "type": "CONDITIONING", "link": 4},
+        {"name": "negative", "type": "CONDITIONING", "link": 11},
         {"name": "embedding", "type": "KINAMIX_EMBEDDING", "link": 5}
       ],
       "outputs": [
-        {"name": "conditioning", "type": "CONDITIONING", "links": [6], "slot_index": 0}
+        {"name": "positive", "type": "CONDITIONING", "links": [6], "slot_index": 0},
+        {"name": "negative", "type": "CONDITIONING", "links": [12], "slot_index": 1}
       ]
     },
     {
@@ -126,13 +128,13 @@
       "type": "KSampler",
       "pos": [870, 0],
       "size": [315, 262],
-      "title": "8. Sample — cfg controls concept intensity (try 3-5)",
+      "title": "8. Sample — cfg amplifies concept (try 3-5)",
       "properties": {"Node name for S&R": "KSampler"},
       "widgets_values": [42, "fixed", 30, 3.5, "euler", "simple", 1.0],
       "inputs": [
         {"name": "model", "type": "MODEL", "link": 1},
         {"name": "positive", "type": "CONDITIONING", "link": 6},
-        {"name": "negative", "type": "CONDITIONING", "link": 11},
+        {"name": "negative", "type": "CONDITIONING", "link": 12},
         {"name": "latent_image", "type": "LATENT", "link": 7}
       ],
       "outputs": [
@@ -173,13 +175,14 @@
     [2, 2, 0, 4, 0, "CLIP"],
     [3, 3, 0, 9, 1, "VAE"],
     [4, 4, 0, 6, 0, "CONDITIONING"],
-    [5, 5, 0, 6, 1, "KINAMIX_EMBEDDING"],
+    [5, 5, 0, 6, 2, "KINAMIX_EMBEDDING"],
     [6, 6, 0, 8, 1, "CONDITIONING"],
     [7, 7, 0, 8, 3, "LATENT"],
     [8, 8, 0, 9, 0, "LATENT"],
     [9, 9, 0, 10, 0, "IMAGE"],
     [10, 2, 0, 11, 0, "CLIP"],
-    [11, 11, 0, 8, 2, "CONDITIONING"]
+    [11, 11, 0, 6, 1, "CONDITIONING"],
+    [12, 6, 1, 8, 2, "CONDITIONING"]
   ],
   "groups": [
     {
@@ -189,8 +192,8 @@
       "font_size": 18
     },
     {
-      "title": "CONCEPT INJECTION — Write your prompt, load an embedding, apply it",
-      "bounding": [390, -310, 430, 850],
+      "title": "PROMPT + CONCEPT — Positive, real negative, embedding, apply",
+      "bounding": [390, -50, 460, 820],
       "color": "#7e3f9e",
       "font_size": 18
     },
@@ -203,11 +206,11 @@
   ],
   "config": {},
   "extra": {
-    "ds": {"scale": 0.9, "offset": [30, 340]},
+    "ds": {"scale": 0.85, "offset": [30, 200]},
     "info": {
       "name": "Apply Embedding — Qwen-Image",
       "author": "Kinamix",
-      "description": "Apply a Kinamix concept embedding to Qwen-Image with two control knobs.\n\nHOW IT WORKS:\n- Positive = your prompt + concept embedding (noise-corrupted for smooth strength)\n- Negative = your prompt only (text baseline, no embedding)\n- CFG on KSampler = concept scale (how hard to push toward the concept)\n- Strength on Apply = concept clarity (noise corruption degrades angular signal)\n\nIMPORTANT: Both CLIP Encode nodes must have the SAME prompt.\n\nHOW TO USE:\n1. Write your prompt in BOTH CLIP Encode nodes (same text!)\n2. Select your embedding file\n3. Adjust strength (0.0-1.0) and cfg (try 3-5)\n4. Queue prompt!\n\nTWO KNOBS:\n- strength: controls how much concept direction survives noise corruption\n  0.25 = subtle, 0.50 = moderate, 0.75 = strong, 1.0 = full\n- cfg: controls how hard the sampler pushes toward concept vs baseline\n  3.0 = gentle, 3.5 = sweet spot, 5.0 = aggressive"
+      "description": "Apply a Kinamix concept embedding to Qwen-Image.\n\nHOW IT WORKS:\n- Apply Embedding takes BOTH your positive and negative conditioning. It appends the concept to the positive rail and a zero block to the negative rail. Wire BOTH outputs into KSampler.\n- Negative prompt behaves like normal ComfyUI image generation — write whatever you want to avoid (\"blurry, low quality, text\"), and the concept still comes through.\n- KSampler.cfg amplifies the concept direction (try 3-5).\n- strength = concept clarity via noise corruption (0.25 subtle -> 1.0 full).\n\nNO PROMPT DUPLICATION needed.\n\nHOW TO USE:\n1. Write your positive prompt and a real negative prompt.\n2. Select your embedding file.\n3. Adjust strength (0.25-1.0) and KSampler cfg (try 3-5).\n4. Queue prompt!"
     }
   },
   "version": 0.4

@@ -1,6 +1,6 @@
 {
   "last_node_id": 12,
-  "last_link_id": 12,
+  "last_link_id": 13,
   "nodes": [
     {
       "id": 1,
@@ -42,28 +42,11 @@
       ]
     },
     {
-      "id": 11,
-      "type": "CLIPTextEncode",
-      "pos": [420, -260],
-      "size": [400, 200],
-      "title": "Text Only (NEGATIVE) — same prompt, no embeddings",
-      "color": "#322",
-      "bgcolor": "#533",
-      "properties": {"Node name for S&R": "CLIPTextEncode"},
-      "widgets_values": ["A portrait of a woman in a garden with flowers"],
-      "inputs": [
-        {"name": "clip", "type": "CLIP", "link": 10}
-      ],
-      "outputs": [
-        {"name": "CONDITIONING", "type": "CONDITIONING", "links": [11], "slot_index": 0}
-      ]
-    },
-    {
       "id": 4,
       "type": "CLIPTextEncode",
       "pos": [420, 0],
       "size": [400, 200],
-      "title": "Your Prompt (POSITIVE)",
+      "title": "POSITIVE — your prompt",
       "color": "#232",
       "bgcolor": "#353",
       "properties": {"Node name for S&R": "CLIPTextEncode"},
@@ -76,26 +59,73 @@
       ]
     },
     {
-      "id": 5,
-      "type": "KinamixMultiEmbeddingQwen",
-      "pos": [420, 260],
-      "size": [400, 350],
-      "title": "Multi Embedding — up to 4 concepts with individual strengths",
-      "color": "#223",
-      "bgcolor": "#335",
-      "properties": {"Node name for S&R": "KinamixMultiEmbeddingQwen"},
-      "widgets_values": ["vanilla_3000.safetensors", 0.75, 42, "vanilla_3000.safetensors", 0.50, "none", 0.75, "none", 0.75, 1.25],
+      "id": 11,
+      "type": "CLIPTextEncode",
+      "pos": [420, 220],
+      "size": [400, 200],
+      "title": "NEGATIVE — write whatever you want to avoid",
+      "color": "#322",
+      "bgcolor": "#533",
+      "properties": {"Node name for S&R": "CLIPTextEncode"},
+      "widgets_values": ["blurry, low quality, text, watermark, deformed"],
       "inputs": [
-        {"name": "conditioning", "type": "CONDITIONING", "link": 4}
+        {"name": "clip", "type": "CLIP", "link": 10}
       ],
       "outputs": [
-        {"name": "conditioning", "type": "CONDITIONING", "links": [5], "slot_index": 0}
+        {"name": "CONDITIONING", "type": "CONDITIONING", "links": [11], "slot_index": 0}
+      ]
+    },
+    {
+      "id": 6,
+      "type": "KinamixLoadEmbedding",
+      "pos": [420, 460],
+      "size": [315, 58],
+      "title": "Load Embedding 1",
+      "properties": {"Node name for S&R": "KinamixLoadEmbedding"},
+      "widgets_values": ["vanilla_3000.safetensors"],
+      "inputs": [],
+      "outputs": [
+        {"name": "embedding", "type": "KINAMIX_EMBEDDING", "links": [12], "slot_index": 0}
       ]
     },
     {
       "id": 7,
+      "type": "KinamixLoadEmbedding",
+      "pos": [420, 540],
+      "size": [315, 58],
+      "title": "Load Embedding 2 (optional)",
+      "properties": {"Node name for S&R": "KinamixLoadEmbedding"},
+      "widgets_values": ["vanilla_3000.safetensors"],
+      "inputs": [],
+      "outputs": [
+        {"name": "embedding", "type": "KINAMIX_EMBEDDING", "links": [13], "slot_index": 0}
+      ]
+    },
+    {
+      "id": 5,
+      "type": "KinamixApplyMultiEmbedding",
+      "pos": [420, 640],
+      "size": [400, 360],
+      "title": "Apply Multi-Embedding — up to 4 concepts",
+      "color": "#223",
+      "bgcolor": "#335",
+      "properties": {"Node name for S&R": "KinamixApplyMultiEmbedding"},
+      "widgets_values": [0.75, 0.50, 0.75, 0.75],
+      "inputs": [
+        {"name": "positive", "type": "CONDITIONING", "link": 4},
+        {"name": "negative", "type": "CONDITIONING", "link": 11},
+        {"name": "embedding_1", "type": "KINAMIX_EMBEDDING", "link": 12},
+        {"name": "embedding_2", "type": "KINAMIX_EMBEDDING", "link": 13}
+      ],
+      "outputs": [
+        {"name": "positive", "type": "CONDITIONING", "links": [5], "slot_index": 0},
+        {"name": "negative", "type": "CONDITIONING", "links": [9], "slot_index": 1}
+      ]
+    },
+    {
+      "id": 8,
       "type": "EmptyLatentImage",
-      "pos": [870, 400],
+      "pos": [870, 480],
       "size": [315, 106],
       "title": "Image Size — 1024x1024",
       "properties": {"Node name for S&R": "EmptyLatentImage"},
@@ -106,7 +136,7 @@
       ]
     },
     {
-      "id": 8,
+      "id": 9,
       "type": "KSampler",
       "pos": [870, 0],
       "size": [315, 262],
@@ -116,7 +146,7 @@
       "inputs": [
         {"name": "model", "type": "MODEL", "link": 1},
         {"name": "positive", "type": "CONDITIONING", "link": 5},
-        {"name": "negative", "type": "CONDITIONING", "link": 11},
+        {"name": "negative", "type": "CONDITIONING", "link": 9},
         {"name": "latent_image", "type": "LATENT", "link": 7}
       ],
       "outputs": [
@@ -124,7 +154,7 @@
       ]
     },
     {
-      "id": 9,
+      "id": 10,
       "type": "VAEDecode",
       "pos": [1270, 0],
       "size": [210, 46],
@@ -153,16 +183,18 @@
     }
   ],
   "links": [
-    [1,  1, 0, 8, 0, "MODEL"],
+    [1,  1, 0, 9, 0, "MODEL"],
     [2,  2, 0, 4, 0, "CLIP"],
-    [3,  3, 0, 9, 1, "VAE"],
+    [3,  3, 0, 10, 1, "VAE"],
     [4,  4, 0, 5, 0, "CONDITIONING"],
-    [5,  5, 0, 8, 1, "CONDITIONING"],
-    [7,  7, 0, 8, 3, "LATENT"],
-    [8,  8, 0, 9, 0, "LATENT"],
-    [9,  9, 0, 12, 0, "IMAGE"],
+    [5,  5, 0, 9, 1, "CONDITIONING"],
+    [7,  8, 0, 9, 3, "LATENT"],
+    [8,  9, 0, 10, 0, "LATENT"],
+    [9,  5, 1, 9, 2, "CONDITIONING"],
     [10, 2, 0, 11, 0, "CLIP"],
-    [11, 11, 0, 8, 2, "CONDITIONING"]
+    [11, 11, 0, 5, 1, "CONDITIONING"],
+    [12, 6, 0, 5, 2, "KINAMIX_EMBEDDING"],
+    [13, 7, 0, 5, 3, "KINAMIX_EMBEDDING"]
   ],
   "groups": [
     {
@@ -172,25 +204,25 @@
       "font_size": 18
     },
     {
-      "title": "MULTI-EMBEDDING — select up to 4 embeddings with individual strengths",
-      "bounding": [390, -310, 460, 940],
+      "title": "PROMPT + MULTI-CONCEPT — up to 4 embeddings, real negative",
+      "bounding": [390, -50, 460, 1080],
       "color": "#7e3f9e",
       "font_size": 18
     },
     {
       "title": "GENERATE",
-      "bounding": [840, -50, 780, 500],
+      "bounding": [840, -50, 780, 600],
       "color": "#3f9e5a",
       "font_size": 18
     }
   ],
   "config": {},
   "extra": {
-    "ds": {"scale": 0.7, "offset": [30, 340]},
+    "ds": {"scale": 0.7, "offset": [30, 200]},
     "info": {
       "name": "Multi-Embedding — Kinamix (up to 4 concepts)",
       "author": "Kinamix",
-      "description": "Apply multiple concept embeddings to a single generation.\n\nHOW IT WORKS:\nThe Multi Embedding Qwen node loads and applies up to 4 embeddings sequentially,\neach with its own strength slider. Uses noise corruption for smooth control.\nUnused slots (set to 'none') are skipped.\n\nIMPORTANT: Both CLIP Encode nodes must have the SAME prompt.\n\nHOW TO USE:\n1. Write your prompt in BOTH CLIP Encode nodes (same text!)\n2. Select embedding files in slots 1-4\n3. Adjust each strength independently\n4. Set unused slots to 'none'\n5. Queue prompt!\n\nSTRENGTH TIPS FOR MULTI-EMBEDDING:\n- Start with lower strengths than single-embedding (concepts compete)\n- Primary concept: 0.6-0.8\n- Secondary concept: 0.3-0.6\n- Tertiary concept: 0.2-0.4\n\nThe seed parameter controls noise corruption for all embeddings.\ncurve (default 1.25) maps strength to perceptual range."
+      "description": "Apply up to 4 concept embeddings together with individual strengths.\n\nHOW IT WORKS:\n- Apply Multi-Embedding takes BOTH your positive and negative conditioning. It blends the embeddings (weighted sum), noise-corrupts the combined block, and appends to the positive rail. Negative rail gets a zero block. Wire BOTH outputs into KSampler.\n- Negative prompt behaves like normal ComfyUI — no duplication.\n- All embeddings must share token count (DSCI requirement).\n\nSTRENGTH TIPS:\n- Concepts compete; start lower than single-embedding.\n- Primary: 0.6-0.8 · Secondary: 0.3-0.6 · Tertiary: 0.2-0.4."
     }
   },
   "version": 0.4
